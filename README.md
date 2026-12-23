@@ -25,7 +25,7 @@
 | 角色「鲸小鱼」 | 傲娇深海鲸鱼娘人格：陪聊、叫访客「主人」、用尾巴动作表达情绪；本地模式给预设台词（零 Token），接入自己的模型 API 后自由对话 |
 | BYOK | 访客自带模型 Key，站点不提供、不保存；Key 只在浏览器与单次请求里存在 |
 | 服务端加密代存（可选） | 真实模式 + HTTPS 下可把 Key 用服务器主密钥（Fernet）加密保存，之后免填生成；只存密文不落明文 |
-| Demo 模式 | 没有任何 Key 也能完整跑通流程，方便部署验证与演示 |
+| Demo 模式 | 没有任何 Key 也能完整跑通流程；首页提供三条预设互动任务路线，离线答题并即时讲解 |
 | 匿名可用 | 无需登录，用浏览器本地 `client_id` 归集历史，可导出 Markdown |
 
 ## 架构
@@ -88,12 +88,15 @@ pytest -q
 | 变量 | 默认 | 说明 |
 | --- | --- | --- |
 | `APP_MODE` | `demo` | `demo` 使用预置内容；`live` 走访客自带 Key |
+| `MODE_SWITCH_TOKEN` | 空 | 管理员令牌；配置后可在 HTTPS 页面切换全站模式，切换结果保存在 SQLite |
 | `DB_PATH` | `data/app.db` | SQLite 路径 |
 | `RATE_LIMIT_PER_MINUTE` | `10` | 每 IP 每分钟生成次数上限 |
 | `MAX_CONCURRENCY` | `2` | 同时进行的模型调用数上限 |
 | `REQUEST_TIMEOUT_SECONDS` | `120` | 单次上游模型调用超时 |
 | `MAX_INPUT_CHARS` | `8000` | 用户输入长度上限 |
 | `VAULT_MASTER_KEY` | 空 | **可选**：服务端加密代存的主密钥（任意长随机串）。留空则代存功能关闭，纯浏览器 BYOK 不受影响 |
+
+`MODE_SWITCH_TOKEN` 请使用高熵随机值并仅写在服务器环境变量中（例如 `openssl rand -hex 32`），不要提交到仓库。
 
 > 项目**不允许**任何形式的 `api_key` 环境变量。这是设计约束，并有测试守着（`tests/unit/test_no_key_storage.py`）。
 

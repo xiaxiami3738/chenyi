@@ -3,6 +3,7 @@
 from .db import Base, ensure_sqlite_parent, make_engine, make_session_factory, session_scope
 from .tables import (
     AgentRun,
+    AppSetting,
     Attempt,
     CuratedLink,
     LearnSession,
@@ -17,6 +18,7 @@ from .tables import (
 
 __all__ = [
     "AgentRun",
+    "AppSetting",
     "Attempt",
     "Base",
     "CuratedLink",

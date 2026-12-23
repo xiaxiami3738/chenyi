@@ -11,6 +11,9 @@ const LS = {
 };
 
 const $ = (id) => document.getElementById(id);
+let modeSwitchEnabled = false;
+let modeSwitchError = "";
+let activeMode = "demo";
 
 function ensureClientId() {
   let id = localStorage.getItem(LS.clientId);
@@ -22,52 +25,102 @@ function ensureClientId() {
 }
 
 async function loadHealth() {
-  const badge = $("mode-badge");
+  const buttons = document.querySelectorAll(".mode-option");
   try {
     const res = await fetch("/api/healthz");
+    if (!res.ok) throw new Error(`读取站点模式失败（HTTP ${res.status}）。`);
     const data = await res.json();
-    badge.textContent = data.demo ? "Demo 模式（无需 Key）" : "真实模式";
-    badge.className = "badge " + (data.demo ? "badge-demo" : "badge-ok");
-    // 点击徽章 → 弹出当前模式的完整说明
-    badge.addEventListener("click", () => showModePopover(data));
-    badge.addEventListener("keydown", (ev) => {
-      if (ev.key === "Enter" || ev.key === " ") {
-        ev.preventDefault();
-        showModePopover(data);
-      }
+    activeMode = data.demo ? "demo" : "live";
+    modeSwitchEnabled = data.mode_switch_enabled && data.secure_connection;
+    modeSwitchError =
+      data.mode_switch_enabled && !data.secure_connection
+        ? "请通过 HTTPS 访问后再切换模式。"
+        : "";
+    buttons.forEach((button) => {
+      button.setAttribute("aria-pressed", String(button.dataset.mode === activeMode));
+      button.setAttribute("aria-disabled", String(!modeSwitchEnabled));
+      button.addEventListener("click", () => switchMode(button.dataset.mode));
     });
+    bindModeTooltip();
   } catch (err) {
-    badge.textContent = "服务不可达";
-    badge.className = "badge badge-muted";
+    modeSwitchEnabled = false;
+    modeSwitchError = "暂时无法读取站点模式，请稍后重试。";
+    buttons.forEach((button) => {
+      button.setAttribute("aria-disabled", "true");
+      button.setAttribute("aria-pressed", "false");
+    });
+    console.error("读取站点模式失败", err);
+    bindModeTooltip();
   }
 }
 
-function showModePopover(data) {
-  const pop = $("mode-popover");
-  if (!pop) return;
-  const title = $("mode-popover-title");
-  const body = $("mode-popover-body");
-  if (data.demo) {
-    title.textContent = "Demo 模式（当前站点）";
-    body.textContent =
-      "当前站点运行在 Demo 模式：无论你是否填入 Key，生成的内容都是内置的预置示例数据（FakeLLM），" +
-      "不调用任何真实模型，零费用、零额度消耗。是否真实模式由站长在服务器端决定，与你在浏览器里保存什么无关。" +
-      "你现在填的 Key 只会保存在你自己的浏览器 localStorage，本站不会上传、不会落库、Demo 模式下也不会被调用。";
-  } else {
-    title.textContent = "真实模式（当前站点）";
-    body.textContent =
-      "站点已开启真实模式（BYOK）：每次生成你必须自带模型 Key（X-LLM-Key 请求头单次透传），" +
-      "本站不落库、不写日志，只在服务端转发给你选择的供应商（如 DeepSeek/Qwen/GLM 等），随后即被丢弃。" +
-      "可用模型由你选择的供应商决定。";
-  }
-  pop.hidden = false;
-  $("mode-badge").setAttribute("aria-expanded", "true");
+const MODE_DESCRIPTIONS = {
+  demo: "Demo 模式使用预置示例，不调用真实模型，也不会消耗模型额度。",
+  live: "真实模式会调用你选择的模型供应商；请配置自己的 API Key，可能产生供应商费用。",
+};
+
+function bindModeTooltip() {
+  const control = document.querySelector(".mode-control");
+  const tooltip = $("mode-tooltip");
+  if (!control || !tooltip) return;
+
+  const show = (mode) => {
+    tooltip.textContent =
+      (MODE_DESCRIPTIONS[mode] || MODE_DESCRIPTIONS.demo) +
+      (modeSwitchError || (!modeSwitchEnabled ? " 全站切换暂不可用，请管理员配置 MODE_SWITCH_TOKEN。" : ""));
+    tooltip.classList.add("is-visible");
+    tooltip.setAttribute("aria-hidden", "false");
+  };
+  const hide = () => {
+    tooltip.classList.remove("is-visible");
+    tooltip.setAttribute("aria-hidden", "true");
+  };
+
+  control.querySelectorAll(".mode-option").forEach((button) => {
+    button.addEventListener("pointerenter", () => show(button.dataset.mode));
+    button.addEventListener("focus", () => show(button.dataset.mode));
+  });
+  control.addEventListener("pointerleave", hide);
+  control.addEventListener("focusout", (event) => {
+    if (!control.contains(event.relatedTarget)) hide();
+  });
 }
 
-function closeModePopover() {
-  const pop = $("mode-popover");
-  if (pop) pop.hidden = true;
-  $("mode-badge").setAttribute("aria-expanded", "false");
+async function switchMode(mode) {
+  if (!modeSwitchEnabled) {
+    window.alert(modeSwitchError || "站点尚未配置管理员令牌，暂不能切换模式。");
+    return;
+  }
+  if (mode === activeMode) return;
+  if (window.location.protocol !== "https:") {
+    window.alert("模式切换需要通过 HTTPS 连接。");
+    return;
+  }
+
+  const token = window.prompt("请输入服务器配置的管理员令牌：");
+  if (token === null) return;
+  if (!token.trim()) {
+    window.alert("管理员令牌不能为空。");
+    return;
+  }
+
+  try {
+    const response = await fetch("/api/mode", {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Mode-Admin-Token": token,
+      },
+      body: JSON.stringify({ mode }),
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error((data.error && data.error.message) || "模式切换失败。");
+    }
+    window.location.reload();
+  } catch (error) {
+    window.alert(error.message || "模式切换失败，请稍后重试。");
+  }
 }
 
 /* ── 接入配置：只读 /connect 页存入的 localStorage ─────────────────
@@ -395,6 +448,35 @@ function kbBlock(title) {
   return block;
 }
 
+function makeExploreButton(label, query) {
+  const button = textEl("button", "kb-explore-chip", label);
+  button.type = "button";
+  button.addEventListener("click", () => {
+    $("kb-input").value = query;
+    runKbSearch(query);
+    $("kb-results").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  return button;
+}
+
+function renderPopularQuestions(questions) {
+  const container = $("kb-popular-questions-home");
+  if (!container) return;
+  container.replaceChildren();
+  (questions || []).forEach((item) => {
+    container.appendChild(makeExploreButton(item.question, item.query));
+  });
+}
+
+function appendNextSteps(container, steps) {
+  if (!steps || !steps.length) return;
+  const block = kbBlock("下一步可以了解");
+  const chips = textEl("div", "kb-explore-chips", "");
+  steps.forEach((item) => chips.appendChild(makeExploreButton(item.title, item.query)));
+  block.appendChild(chips);
+  container.appendChild(block);
+}
+
 /**
  * 渲染本地问答结果（零 Token）：
  * ① 用户句子里命中的名词解释 → ② 最相关的一个开源项目 → ③ 书中相关章节。
@@ -436,10 +518,20 @@ function renderKbAnswer(data) {
       const label = textEl("span", "kb-card-label", "名词卡");
       label.dataset.kind = "term";
       card.appendChild(label);
-      card.appendChild(textEl("strong", "kb-term-name", item.term));
+      const more = textEl("div", "kb-term-more", "");
+      more.hidden = true;
+      const title = textEl("button", "kb-term-name kb-term-title-button", item.term);
+      title.type = "button";
+      title.setAttribute("aria-expanded", "false");
+      title.addEventListener("click", () => {
+        more.hidden = !more.hidden;
+        title.setAttribute("aria-expanded", String(!more.hidden));
+      });
+      card.appendChild(title);
       if (item.definition) card.appendChild(textEl("p", "kb-term-def", item.definition));
-      if (item.analogy) card.appendChild(textEl("p", "kb-term-analogy", `类比：${item.analogy}`));
-      if (item.pitfalls) card.appendChild(textEl("p", "kb-term-pitfall", `易错点：${item.pitfalls}`));
+      if (item.analogy) more.appendChild(textEl("p", "kb-term-analogy", `类比：${item.analogy}`));
+      if (item.pitfalls) more.appendChild(textEl("p", "kb-term-pitfall", `易错点：${item.pitfalls}`));
+      if (more.childNodes.length) card.appendChild(more);
       card.appendChild(
         textEl("div", "meta", `出处：${item.source}` + (item.topic ? ` · ${item.topic}` : ""))
       );
@@ -480,6 +572,7 @@ function renderKbAnswer(data) {
         ? textEl("button", "kb-chapter-title kb-chapter-title-button", hit.title)
         : textEl("strong", "kb-chapter-title", hit.title);
       if (hit.detail) {
+        title.dataset.kind = "chapter";
         title.type = "button";
         title.setAttribute("aria-expanded", "false");
         title.addEventListener("click", () => {
@@ -498,6 +591,8 @@ function renderKbAnswer(data) {
     block.appendChild(list);
     box.appendChild(block);
   }
+
+  appendNextSteps(box, data.next_steps);
 }
 
 async function runKbSearch(query) {
@@ -627,6 +722,7 @@ async function loadBrowse() {
     const res = await fetch("/api/kb/overview");
     const data = await res.json();
     renderBrowse(data);
+    renderPopularQuestions(data.popular_questions);
   } catch (err) {
     browse.innerHTML = "<p class='muted'>知识库加载失败，请刷新重试。</p>";
   }
@@ -827,14 +923,6 @@ document.addEventListener("DOMContentLoaded", () => {
   loadBrowse();
   const downloadBtn = $("download-md");
   if (downloadBtn) downloadBtn.addEventListener("click", downloadMarkdown);
-  const popClose = $("mode-popover-close");
-  if (popClose) popClose.addEventListener("click", closeModePopover);
-  document.addEventListener("click", (ev) => {
-    if (!$("mode-popover") || $("mode-popover").hidden) return;
-    if (!$("mode-popover").contains(ev.target) && !$("mode-badge").contains(ev.target)) {
-      closeModePopover();
-    }
-  });
 });
 
 /* ── 鲸小鱼对话卡片（首页 #xiaoyu-card） ─────────────────────────

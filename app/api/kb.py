@@ -28,6 +28,7 @@ def kb_search(
         "query": query,
         "total": len(results),
         "results": [hit.to_dict() for hit in results],
+        "next_steps": index.next_steps(query),
     }
 
 
@@ -58,7 +59,14 @@ def kb_answer(
     """
     index = _index(request)
     query = q.strip()
-    empty = {"query": query, "terms": [], "chapters": [], "link": None, "total": 0}
+    empty = {
+        "query": query,
+        "terms": [],
+        "chapters": [],
+        "link": None,
+        "next_steps": [],
+        "total": 0,
+    }
     if index is None or not query:
         return empty
     return index.answer(query, limit=limit)

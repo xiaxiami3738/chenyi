@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}AI 开发入门向导{% endblock %}</title>
-  <link rel="stylesheet" href="/static/style.css?v={{version}}-kb-distillation-1">
+  <link rel="stylesheet" href="/static/style.css?v={{version}}-kb-exploration-v2">
   {% block head %}{% endblock %}
 </head>
 <body>
@@ -25,11 +25,12 @@
         <a class="nav-link" href="/connect" {% if request.url.path == "/connect" %}aria-current="page"{% endif %}>接入 API</a>
         <a class="nav-link" href="/history" {% if request.url.path == "/history" %}aria-current="page"{% endif %}>我的历史</a>
       </nav>
-      <span id="mode-badge" class="badge badge-muted" role="button" tabindex="0" aria-expanded="false">加载中…</span>
-      <div id="mode-popover" class="popover" hidden>
-        <button type="button" id="mode-popover-close" class="popover-close" aria-label="关闭">×</button>
-        <p class="popover-title" id="mode-popover-title">Demo 模式</p>
-        <p id="mode-popover-body"></p>
+      <div class="mode-control">
+        <div id="mode-switch" class="mode-switch" role="group" aria-label="全站运行模式">
+          <button type="button" class="mode-option" data-mode="demo" aria-pressed="false" aria-describedby="mode-tooltip">Demo 模式</button>
+          <button type="button" class="mode-option" data-mode="live" aria-pressed="false" aria-describedby="mode-tooltip">真实模式</button>
+        </div>
+        <div id="mode-tooltip" class="mode-tooltip" role="tooltip" aria-hidden="true"></div>
       </div>
       <a class="gh-link" href="https://github.com/xiaxiami3738/chenyi" rel="noopener noreferrer" target="_blank" aria-label="GitHub 仓库">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -63,7 +64,7 @@
     </p>
   </footer>
 
-  <script src="/static/app.js?v={{version}}-kb-distillation-1"></script>
+  <script src="/static/app.js?v={{version}}-kb-exploration-v3"></script>
   {% block scripts %}{% endblock %}
 </body>
 </html>

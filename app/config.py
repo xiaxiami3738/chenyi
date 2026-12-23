@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
@@ -46,6 +46,7 @@ class Settings:
     seed_dir: Path = BASE_DIR / "data" / "seed"
     kb_dir: Path = BASE_DIR / "data" / "kb"
     trust_proxy_headers: bool = False
+    mode_switch_token: str = field(default="", repr=False)
 
     @property
     def demo(self) -> bool:
@@ -74,6 +75,7 @@ def load_settings() -> Settings:
         request_timeout_seconds=_int_env("REQUEST_TIMEOUT_SECONDS", 120),
         max_input_chars=_int_env("MAX_INPUT_CHARS", 8000),
         trust_proxy_headers=_bool_env("TRUST_PROXY_HEADERS", False),
+        mode_switch_token=os.getenv("MODE_SWITCH_TOKEN", "").strip(),
     )
 
 

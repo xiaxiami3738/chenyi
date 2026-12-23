@@ -30,7 +30,7 @@ def _error(status_code: int, code: str, message: str) -> JSONResponse:
     return JSONResponse(status_code=status_code, content={"error": {"code": code, "message": message}})
 
 
-def _request_is_https(request: Request) -> bool:
+def request_is_https(request: Request) -> bool:
     settings = _settings(request)
     if request.url.scheme == "https":
         return True
@@ -55,7 +55,7 @@ def _require_write_allowed(request: Request) -> None:
             status_code=503,
             error_code="vault_not_configured",
         )
-    if not _request_is_https(request):
+    if not request_is_https(request):
         raise VaultError(
             "服务端代存 Key 需要 HTTPS 连接（前置条件），请在安全环境或本地开发时通过 HTTPS 访问。",
             status_code=403,
@@ -80,7 +80,7 @@ def vault_status(request: Request, client_id: str = "") -> dict:
     return {
         "enabled": enabled,
         "reason": reason,
-        "https": _request_is_https(request),
+        "https": request_is_https(request),
         "scopes": scopes,
     }
 

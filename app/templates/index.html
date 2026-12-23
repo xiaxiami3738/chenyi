@@ -63,6 +63,38 @@
     <a class="text-link" href="/connect">去接入</a>
   </p>
   <div id="kb-results" class="kb-results" hidden></div>
+  <div class="kb-explore" id="kb-explore-home">
+    <p class="kb-explore-title">热门问题</p>
+    <div class="kb-explore-chips" id="kb-popular-questions-home" aria-label="热门问题"></div>
+  </div>
+</section>
+
+<section class="card demo-mission-card" id="demo-mission-card" aria-labelledby="demo-mission-title">
+  <div class="demo-mission-heading">
+    <div>
+      <h2 id="demo-mission-title">5 分钟任务体验</h2>
+      <p class="muted">选一个你想学会的目标，边做边看讲解。内容为本地预设，不需要 API Key。</p>
+    </div>
+    <span class="demo-mission-badge">离线演练 · 零 Token</span>
+  </div>
+  <div class="demo-mission-choices" id="demo-mission-choices" role="group" aria-label="选择演练目标">
+    <button class="demo-mission-choice" type="button" data-mission="rag" aria-pressed="false">
+      <span class="demo-mission-icon" aria-hidden="true">01</span>
+      <strong>做一个资料问答</strong>
+      <span>让回答有资料依据</span>
+    </button>
+    <button class="demo-mission-choice" type="button" data-mission="agent" aria-pressed="false">
+      <span class="demo-mission-icon" aria-hidden="true">02</span>
+      <strong>看懂 AI Agent</strong>
+      <span>理解工具如何被调用</span>
+    </button>
+    <button class="demo-mission-choice" type="button" data-mission="project" aria-pressed="false">
+      <span class="demo-mission-icon" aria-hidden="true">03</span>
+      <strong>第一次改项目</strong>
+      <span>练习安全的小步修改</span>
+    </button>
+  </div>
+  <div class="demo-mission-stage" id="demo-mission-stage" aria-live="polite" hidden></div>
 </section>
 
 <section class="card" id="browse-card">
@@ -185,3 +217,4 @@
 {% endblock %}
 
 {% block head %}<link rel="stylesheet" href="/static/xiaoyu.css?v={{version}}">{% endblock %}
+{% block scripts %}<script src="/static/demo-missions.js?v={{version}}-offline" defer></script>{% endblock %}

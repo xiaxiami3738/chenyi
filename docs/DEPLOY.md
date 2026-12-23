@@ -77,6 +77,7 @@ bash deploy/deploy.sh
 | 变量 | 默认 | 说明 |
 | --- | --- | --- |
 | `APP_MODE` | `demo` | `demo`/`live`；live 需访客自带 Key |
+| `MODE_SWITCH_TOKEN` | 空 | 全站模式切换管理员令牌；配置后可在页面切换，模式会保存到 SQLite 并在重启后保留 |
 | `DB_PATH` | `/app/data/app.db` | SQLite 路径 |
 | `RATE_LIMIT_PER_MINUTE` | `10` | 写接口限流 |
 | `MAX_CONCURRENCY` | `2` | LLM 并发上限 |
@@ -84,6 +85,8 @@ bash deploy/deploy.sh
 | `MAX_INPUT_CHARS` | `8000` | 用户目标最大长度 |
 | `TRUST_PROXY_HEADERS` | `true` | 信任 Nginx X-Forwarded-For |
 | `VAULT_MASTER_KEY` | 空 | 服务端加密代存主密钥（任意长随机串）；留空则代存功能关闭 |
+
+`MODE_SWITCH_TOKEN` 请使用高熵随机值并仅写在服务器 `.env`（不要提交），例如用 `openssl rand -hex 32` 生成。顶部模式切换需要输入该令牌；数据库中已保存的模式优先于 `APP_MODE`，首次切换后重启仍保持最后选择。
 
 ## 服务端加密代存（M7.3，可选）
 

@@ -33,9 +33,17 @@ def test_kb_search_finds_chapter(kb_client: TestClient) -> None:
 def test_kb_search_returns_terms_and_links(kb_client: TestClient) -> None:
     resp = kb_client.get("/api/kb/search", params={"q": "RAG", "limit": 10})
     assert resp.status_code == 200
-    kinds = {hit["kind"] for hit in resp.json()["results"]}
+    body = resp.json()
+    kinds = {hit["kind"] for hit in body["results"]}
     assert "term" in kinds
     assert "link" in kinds
+    term = next(hit for hit in body["results"] if hit["kind"] == "term")
+    assert term["definition"].startswith("检索增强生成")
+    assert term["analogy"]
+    assert term["pitfalls"]
+    link = next(hit for hit in body["results"] if hit["kind"] == "link")
+    assert link["why"] == "RAG 组件最全的框架"
+    assert isinstance(body["next_steps"], list)
 
 
 def test_kb_search_empty_returns_empty(kb_client: TestClient) -> None:
@@ -55,6 +63,7 @@ def test_kb_overview(kb_client: TestClient) -> None:
     assert isinstance(body["chapters"], list)
     assert isinstance(body["terms_topics"], list)
     assert isinstance(body["links_topics"], list)
+    assert body["popular_questions"] == [{"question": "RAG 是什么？", "query": "RAG"}]
     assert any(ch["file"] == "chapter1.md" for ch in body["chapters"])
 
 
@@ -75,7 +84,9 @@ def test_kb_answer_returns_term_link_and_chapters(kb_client: TestClient) -> None
     assert "definition" in term
     assert body["link"] is not None
     assert body["link"]["url"].startswith("https://github.com/")
+    assert body["link"]["why"] == "RAG 组件最全的框架"
     assert isinstance(body["chapters"], list)
+    assert "next_steps" in body
 
 
 def test_kb_answer_empty_query_returns_empty(kb_client: TestClient) -> None:

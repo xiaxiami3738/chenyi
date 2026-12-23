@@ -7,6 +7,7 @@ services:
       dockerfile: deploy/Dockerfile
     environment:
       APP_MODE: ${APP_MODE:-demo}
+      MODE_SWITCH_TOKEN: ${MODE_SWITCH_TOKEN:-}
       DB_PATH: /app/data/app.db
       RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-10}
       MAX_CONCURRENCY: ${MAX_CONCURRENCY:-2}

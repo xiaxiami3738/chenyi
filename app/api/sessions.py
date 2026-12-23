@@ -22,6 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from .. import __version__
+from ..config import Settings
 from ..llm.redact import mask_secrets
 from ..models.tables import AgentRun, LearnSession, Plan
 from ..services.pipeline import PipelineError, build_llm, build_summary, run_generation
@@ -146,7 +147,7 @@ async def create_session(request: Request, body: SessionCreateRequest) -> JSONRe
         bus = SessionEventBus(session_id=session_id)
         request.app.state.live[session_id] = bus
         asyncio.create_task(
-            _generation_job(request, session_id, llm, bus)
+            _generation_job(request, session_id, llm, bus, settings)
         )
         return JSONResponse(
             status_code=200,
@@ -163,13 +164,15 @@ async def create_session(request: Request, body: SessionCreateRequest) -> JSONRe
         raise
 
 
-async def _generation_job(request: Request, session_id: int, llm, bus: SessionEventBus) -> None:
+async def _generation_job(
+    request: Request, session_id: int, llm, bus: SessionEventBus, settings: Settings
+) -> None:
     """后台生成：跑流水线，结束无论成败都关流、还信号量、清事件总线。"""
     app = request.app
     try:
         await run_generation(
             session_id=session_id,
-            settings=app.state.settings,
+            settings=settings,
             llm=llm,
             factory=app.state.session_factory,
             publish=bus.publish,

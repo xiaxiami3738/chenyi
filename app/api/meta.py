@@ -2,20 +2,31 @@
 
 from __future__ import annotations
 
+import secrets
+from dataclasses import replace
 from datetime import UTC, datetime
+from typing import Literal
 
 from fastapi import APIRouter, Query, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 
 from .. import __version__
 from ..llm.providers import list_presets
+from ..models.tables import AppSetting
 from ..services import links_for_topic, topics_with_links
 from ..services.vault import vault_available
+from .vault import request_is_https
 
 router = APIRouter(prefix="/api", tags=["meta"])
 
 
 def _open_session(request: Request):
     return request.app.state.session_factory()
+
+
+class ModeSwitchRequest(BaseModel):
+    mode: Literal["demo", "live"]
 
 
 @router.get("/healthz")
@@ -26,6 +37,8 @@ def healthz(request: Request) -> dict:
         "status": "ok",
         "mode": settings.app_mode,
         "demo": settings.demo,
+        "mode_switch_enabled": bool(settings.mode_switch_token),
+        "secure_connection": request_is_https(request),
         "version": __version__,
         "time": datetime.now(UTC).isoformat(),
         "features": {
@@ -37,6 +50,57 @@ def healthz(request: Request) -> dict:
             "vault": vault_available(settings),
         },
     }
+
+
+@router.put("/mode")
+def switch_mode(request: Request, body: ModeSwitchRequest) -> JSONResponse:
+    """切换全站模式；仅管理员令牌持有者可修改。"""
+    settings = request.app.state.settings
+    token = settings.mode_switch_token
+    if not token:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "error": {
+                    "code": "mode_switch_disabled",
+                    "message": "站点尚未配置管理员令牌，暂不能切换模式。",
+                }
+            },
+        )
+    if not request_is_https(request):
+        return JSONResponse(
+            status_code=403,
+            content={
+                "error": {
+                    "code": "mode_switch_https_required",
+                    "message": "模式切换需要通过 HTTPS 连接。",
+                }
+            },
+        )
+    supplied_token = request.headers.get("x-mode-admin-token", "")
+    if not secrets.compare_digest(supplied_token, token):
+        return JSONResponse(
+            status_code=403,
+            content={"error": {"code": "forbidden", "message": "管理员令牌无效。"}},
+        )
+
+    session = _open_session(request)
+    try:
+        setting = session.get(AppSetting, "app_mode")
+        if setting is None:
+            setting = AppSetting(key="app_mode", value=body.mode)
+            session.add(setting)
+        else:
+            setting.value = body.mode
+        session.commit()
+    finally:
+        session.close()
+
+    request.app.state.settings = replace(settings, app_mode=body.mode)
+    return JSONResponse(
+        status_code=200,
+        content={"mode": body.mode, "demo": body.mode == "demo"},
+    )
 
 
 @router.get("/providers")

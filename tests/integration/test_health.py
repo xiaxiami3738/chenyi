@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from fastapi.testclient import TestClient
+
+from app.config import Settings
+from app.main import create_app
 
 
 def test_healthz_reports_demo_mode(client: TestClient) -> None:
@@ -13,7 +18,60 @@ def test_healthz_reports_demo_mode(client: TestClient) -> None:
     assert body["demo"] is True
     assert body["mode"] == "demo"
     assert body["features"]["byok"] is True
+    assert body["mode_switch_enabled"] is False
     assert body["version"]
+
+
+def test_mode_switch_requires_configured_admin_token(client: TestClient) -> None:
+    response = client.put(
+        "/api/mode",
+        headers={"X-Mode-Admin-Token": "anything"},
+        json={"mode": "live"},
+    )
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "mode_switch_disabled"
+
+
+def test_admin_mode_switch_persists_and_updates_runtime(settings: Settings) -> None:
+    configured = replace(settings, mode_switch_token="test-admin-token")
+    app = create_app(configured)
+    with TestClient(app, base_url="https://testserver") as client:
+        insecure = client.put(
+            "http://testserver/api/mode",
+            headers={"X-Mode-Admin-Token": "test-admin-token"},
+            json={"mode": "live"},
+        )
+        assert insecure.status_code == 403
+        assert insecure.json()["error"]["code"] == "mode_switch_https_required"
+
+        denied = client.put(
+            "/api/mode",
+            headers={"X-Mode-Admin-Token": "wrong-token"},
+            json={"mode": "live"},
+        )
+        assert denied.status_code == 403
+        assert client.get("/api/healthz").json()["mode"] == "demo"
+
+        switched = client.put(
+            "/api/mode",
+            headers={"X-Mode-Admin-Token": "test-admin-token"},
+            json={"mode": "live"},
+        )
+        assert switched.status_code == 200
+        assert switched.json() == {"mode": "live", "demo": False}
+        assert client.get("/api/healthz").json()["mode"] == "live"
+        assert "真实模式：访客自带模型 Key" in client.get("/").text
+
+    restarted_app = create_app(configured)
+    with TestClient(restarted_app, base_url="https://testserver") as restarted_client:
+        assert restarted_client.get("/api/healthz").json()["mode"] == "live"
+        switched_back = restarted_client.put(
+            "/api/mode",
+            headers={"X-Mode-Admin-Token": "test-admin-token"},
+            json={"mode": "demo"},
+        )
+        assert switched_back.status_code == 200
+        assert switched_back.json() == {"mode": "demo", "demo": True}
 
 
 def test_index_page_renders(client: TestClient) -> None:
@@ -32,6 +90,9 @@ def test_index_has_kb_search_interface(client: TestClient) -> None:
     assert "kb-form" in html
     assert "kb-input" in html
     assert "browse-card" in html
+    assert 'id="demo-mission-card"' in html
+    assert 'data-mission="rag"' in html
+    assert "/static/demo-missions.js" in html
     assert html.index("kb-form") < html.index("start-card")
 
 
@@ -65,6 +126,8 @@ def test_kb_and_connect_pages_render(client: TestClient) -> None:
     assert kb.status_code == 200
     assert "知识库" in kb.text
     assert "/static/kb-page.js" in kb.text
+    assert 'id="kb-popular-questions"' in kb.text
+    assert 'id="kb-next-steps"' in kb.text
 
     connect = client.get("/connect")
     assert connect.status_code == 200

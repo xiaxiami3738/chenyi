@@ -33,6 +33,9 @@
   var termsGrid = document.getElementById('kb-terms');
   var linksTopicsBar = document.getElementById('kb-links-topics');
   var linksList = document.getElementById('kb-links-list');
+  var popularQuestions = document.getElementById('kb-popular-questions');
+  var nextStepsBox = document.getElementById('kb-next-steps');
+  var nextStepsChips = document.getElementById('kb-next-step-chips');
 
   // ===================== 运行时状态 =====================
 
@@ -123,6 +126,34 @@
 
   // ===================== B. 搜索 =====================
 
+  function makeExploreChip(label, query) {
+    var chip = createEl('button', 'kb-explore-chip', label);
+    chip.type = 'button';
+    chip.addEventListener('click', function () {
+      if (input) input.value = query;
+      runSearch(query);
+      scrollToNode(resultsBox);
+    });
+    return chip;
+  }
+
+  function renderPopularQuestions(items) {
+    if (!popularQuestions) return;
+    clearChildren(popularQuestions);
+    (items || []).forEach(function (item) {
+      popularQuestions.appendChild(makeExploreChip(item.question, item.query));
+    });
+  }
+
+  function renderNextSteps(items) {
+    if (!nextStepsBox || !nextStepsChips) return;
+    clearChildren(nextStepsChips);
+    (items || []).forEach(function (item) {
+      nextStepsChips.appendChild(makeExploreChip(item.title, item.query));
+    });
+    nextStepsBox.hidden = !items || !items.length;
+  }
+
   // 构造一条搜索结果 article.kb-hit
   function buildHit(item) {
     var article = createEl('article', 'kb-hit');
@@ -136,11 +167,24 @@
     head.appendChild(kindSpan);
     var detail = createEl('div', 'kb-hit-detail');
     detail.hidden = true;
-    if (item.kind === 'chapter' && item.detail) {
+    if (item.kind === 'term') {
+      if (item.analogy) {
+        detail.appendChild(createEl('p', null, '类比：' + item.analogy));
+      }
+      if (item.pitfalls) {
+        detail.appendChild(createEl('p', null, '易错点：' + item.pitfalls));
+      }
+    } else if (item.detail) {
       detail.appendChild(createEl('p', null, item.detail));
     }
 
-    if (detail.childNodes.length) {
+    if (item.kind === 'link' && item.url) {
+      var titleLink = createEl('a', 'kb-hit-title', item.title || '');
+      titleLink.href = item.url;
+      titleLink.target = '_blank';
+      titleLink.rel = 'noopener noreferrer';
+      head.appendChild(titleLink);
+    } else if (detail.childNodes.length) {
       var titleButton = createEl('button', 'kb-hit-title', item.title || '');
       titleButton.type = 'button';
       titleButton.dataset.kind = item.kind || '';
@@ -155,11 +199,14 @@
     }
     article.appendChild(head);
 
-    var snippet = item.snippet || '';
+    // 名词卡优先展示经策展的定义，章节展示一句话要点。
+    var snippet = item.definition || item.why || item.snippet || '';
     if (item.kind === 'chapter' && snippet) {
       snippet = '本节要点：' + snippet;
     }
-    article.appendChild(createEl('p', 'kb-hit-snippet', snippet));
+    article.appendChild(
+      createEl('p', 'kb-hit-snippet', snippet)
+    );
     if (detail.childNodes.length) {
       article.appendChild(detail);
     }
@@ -187,6 +234,7 @@
     clearChildren(resultsBox);
 
     var results = (data && data.results) || [];
+    renderNextSteps((data && data.next_steps) || []);
     if (!results.length) {
       var query = (data && data.query) || '';
       resultsBox.appendChild(
@@ -224,7 +272,8 @@
 
     setHint(HINT_LOADING);
 
-    fetchJson('/api/kb/search?q=' + encodeURIComponent(query) + '&limit=20', controller)
+    renderNextSteps([]);
+    fetchJson('/api/kb/search?q=' + encodeURIComponent(query) + '&limit=8', controller)
       .then(function (data) {
         // 过期请求的响应直接丢弃
         if (controller.signal.aborted) return;
@@ -432,6 +481,7 @@
         renderTopicChips(linksTopicsBar, (data && data.links_topics) || [], function (topic) {
           loadLinks(topic, true);
         });
+        renderPopularQuestions((data && data.popular_questions) || []);
         setHint(HINT_DEFAULT);
         // 首次进入先预填内容，避免两块专区是空的
         var firstTermTopic = ((data && data.terms_topics) || [])[0];

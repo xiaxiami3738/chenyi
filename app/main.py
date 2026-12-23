@@ -7,6 +7,7 @@ import logging
 import mimetypes
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import replace
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -19,7 +20,7 @@ from .api import chat_router, kb_router, meta_router, sessions_router, vault_rou
 from .api.ratelimit import RateLimitMiddleware
 from .config import BASE_DIR, Settings, get_settings
 from .llm.redact import install_log_redaction, mask_secrets
-from .models import Base, ensure_sqlite_parent, make_engine, make_session_factory
+from .models import AppSetting, Base, ensure_sqlite_parent, make_engine, make_session_factory
 from .services import seed_curated_links
 from .services.kb import build_kb_index
 
@@ -38,6 +39,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     engine = make_engine(settings.database_url)
     Base.metadata.create_all(engine)
     factory = make_session_factory(engine)
+
+    session = factory()
+    try:
+        stored_mode = session.get(AppSetting, "app_mode")
+        if stored_mode is not None and stored_mode.value in {"demo", "live"}:
+            settings = replace(settings, app_mode=stored_mode.value)
+            app.state.settings = settings
+    finally:
+        session.close()
 
     session = factory()
     try:
@@ -102,50 +112,54 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     def index(request: Request) -> HTMLResponse:
+        current_settings = request.app.state.settings
         return templates.TemplateResponse(
             request,
             "index.html",
             {
-                "demo": settings.demo,
-                "app_mode": settings.app_mode,
-                "max_input_chars": settings.max_input_chars,
-                "rate_limit_per_minute": settings.rate_limit_per_minute,
+                "demo": current_settings.demo,
+                "app_mode": current_settings.app_mode,
+                "max_input_chars": current_settings.max_input_chars,
+                "rate_limit_per_minute": current_settings.rate_limit_per_minute,
             },
         )
 
     @app.get("/history", response_class=HTMLResponse, include_in_schema=False)
     def history(request: Request) -> HTMLResponse:
+        current_settings = request.app.state.settings
         return templates.TemplateResponse(
             request,
             "history.html",
             {
-                "demo": settings.demo,
-                "app_mode": settings.app_mode,
+                "demo": current_settings.demo,
+                "app_mode": current_settings.app_mode,
             },
         )
 
     @app.get("/kb", response_class=HTMLResponse, include_in_schema=False)
     def kb_page(request: Request) -> HTMLResponse:
         """知识库分页：章节 / 名词卡 / 策展链接浏览与检索，全程零 Token。"""
+        current_settings = request.app.state.settings
         return templates.TemplateResponse(
             request,
             "kb.html",
             {
-                "demo": settings.demo,
-                "app_mode": settings.app_mode,
-                "max_input_chars": settings.max_input_chars,
+                "demo": current_settings.demo,
+                "app_mode": current_settings.app_mode,
+                "max_input_chars": current_settings.max_input_chars,
             },
         )
 
     @app.get("/connect", response_class=HTMLResponse, include_in_schema=False)
     def connect_page(request: Request) -> HTMLResponse:
         """模型接入页：浏览器自带 Key（BYOK）或可选的服务器加密代存。"""
+        current_settings = request.app.state.settings
         return templates.TemplateResponse(
             request,
             "connect.html",
             {
-                "demo": settings.demo,
-                "app_mode": settings.app_mode,
+                "demo": current_settings.demo,
+                "app_mode": current_settings.app_mode,
             },
         )
 

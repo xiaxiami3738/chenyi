@@ -69,6 +69,7 @@ _STOPWORDS = frozenset(
         "可以",
     }
 )
+_QUESTION_FILLERS = frozenset({"什么", "么是", "是什", "为什", "怎么", "如何", "怎样", "做什"})
 
 _HAS_CJK = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
 
@@ -126,6 +127,7 @@ class KBDoc:
     definition: str = ""
     analogy: str = ""
     pitfalls: str = ""
+    why: str = ""
     summary: str = ""
     detail: str = ""
 
@@ -142,6 +144,10 @@ class KBHit:
     snippet: str
     score: float
     detail: str = ""
+    definition: str = ""
+    analogy: str = ""
+    pitfalls: str = ""
+    why: str = ""
 
     def to_dict(self) -> dict:
         result = {
@@ -155,7 +161,50 @@ class KBHit:
         }
         if self.detail:
             result["detail"] = self.detail
+        if self.kind == "term":
+            result.update(
+                definition=self.definition,
+                analogy=self.analogy,
+                pitfalls=self.pitfalls,
+            )
+        if self.kind == "link":
+            result["why"] = self.why or self.snippet
         return result
+
+
+_POPULAR_QUESTIONS = (
+    ("RAG 是什么？", "rag"),
+    ("Agent 能做什么？", "agent"),
+    ("Embedding 有什么用？", "embedding"),
+    ("为什么要给文档分块？", "chunking"),
+)
+
+_RELATED_CONCEPTS = {
+    "rag": (
+        ("term", "Embedding"),
+        ("term", "向量数据库"),
+        ("term", "分块"),
+        ("term", "Rerank"),
+        ("chapter", "自动化评估方法"),
+    ),
+    "embedding": (
+        ("term", "向量数据库"),
+        ("term", "RAG"),
+        ("term", "分块"),
+        ("chapter", "混合检索：两全其美的艺术"),
+    ),
+    "chunking": (
+        ("term", "RAG"),
+        ("term", "Embedding"),
+        ("term", "Rerank"),
+    ),
+    "agent": (
+        ("term", "工具调用"),
+        ("term", "上下文窗口"),
+        ("term", "多智能体编排"),
+        ("chapter", "自动化评估方法"),
+    ),
+}
 
 
 def _heading_level(line: str) -> int:
@@ -413,6 +462,7 @@ def _load_links(seed_dir: Path) -> list[KBDoc]:
                 source="curated_links.json",
                 topic=str(item.get("topic", "延伸阅读")),
                 url=url,
+                why=why,
             )
         )
     return docs
@@ -445,9 +495,14 @@ class KBIndex:
 
     def search(self, query: str, limit: int = 8) -> list[KBHit]:
         ranked, matched_terms = self._rank(query, limit)
-        hits: list[KBHit] = []
+        hits = []
         for idx, score in ranked:
             doc = self.docs[idx]
+            snippet = doc.definition or doc.summary or self._snippet(
+                doc.body, matched_terms, width=220
+            )
+            if doc.kind == "link":
+                snippet = doc.why or snippet
             hits.append(
                 KBHit(
                     kind=doc.kind,
@@ -455,14 +510,88 @@ class KBIndex:
                     source=doc.source,
                     topic=doc.topic,
                     url=doc.url,
-                    snippet=doc.summary
-                    if doc.kind == "chapter" and doc.summary
-                    else self._snippet(doc.body, matched_terms),
+                    snippet=snippet,
                     score=score,
-                    detail=doc.detail if doc.kind == "chapter" else "",
+                    detail=(
+                        doc.detail
+                        if doc.summary
+                        else self._detail(doc.body, matched_terms)
+                        if doc.kind == "chapter"
+                        else ""
+                    ),
+                    definition=doc.definition,
+                    analogy=doc.analogy,
+                    pitfalls=doc.pitfalls,
+                    why=doc.why,
                 )
             )
         return hits
+
+    def popular_questions(self, limit: int = 4) -> list[dict]:
+        """Return suggested questions whose concepts exist in local term cards."""
+        terms = [doc for doc in self.docs if doc.kind == "term"]
+        questions = []
+        for question, concept in _POPULAR_QUESTIONS:
+            term = next(
+                (doc for doc in terms if concept in set(tokenize(doc.title))),
+                None,
+            )
+            if term:
+                questions.append({"question": question, "query": term.title})
+            if len(questions) >= limit:
+                break
+        return questions
+
+    def next_steps(self, query: str, limit: int = 5) -> list[dict]:
+        """Suggest only related concepts that exist in the local knowledge base."""
+        query_terms = set(tokenize(query))
+        matched_terms = self._term_matches(query_terms, limit=1)
+        if not matched_terms:
+            return []
+
+        current = matched_terms[0]["term"]
+        current_doc = next(
+            doc for doc in self.docs if doc.kind == "term" and doc.title == current
+        )
+        concept_tokens = set(tokenize(current))
+        candidates: list[tuple[str, str]] = []
+        for concept in ("rag", "embedding", "chunking", "agent"):
+            if concept in concept_tokens:
+                candidates.extend(_RELATED_CONCEPTS[concept])
+
+        candidates.extend(
+            ("term", doc.title)
+            for doc in self.docs
+            if doc.kind == "term" and doc.topic == current_doc.topic and doc.title != current
+        )
+
+        steps = []
+        seen: set[tuple[str, str]] = set()
+        for kind, title_hint in candidates:
+            doc = next(
+                (
+                    item
+                    for item in self.docs
+                    if item.kind == kind
+                    and title_hint.casefold() in item.title.casefold()
+                    and item.title != current
+                ),
+                None,
+            )
+            if not doc or (doc.kind, doc.title) in seen:
+                continue
+            seen.add((doc.kind, doc.title))
+            steps.append(
+                {
+                    "kind": doc.kind,
+                    "title": doc.title,
+                    "query": doc.title,
+                    "topic": doc.topic,
+                }
+            )
+            if len(steps) >= limit:
+                break
+        return steps
 
     def terms(self, topic: str = "", limit: int = 50) -> list[dict]:
         """按主题返回名词卡（topic 为空时返回全部）。
@@ -500,25 +629,25 @@ class KBIndex:
         term_items = self._term_matches(query_terms, limit=3)
         # 章节按整体相关性排序（名词卡与链接单独挑，避免被章节的高分挤掉）
         ranked, matched_terms = self._rank(query, max(limit * 3, 12))
-        chapters = []
-        for idx, score in ranked:
-            doc = self.docs[idx]
-            if doc.kind != "chapter":
-                continue
-            chapters.append(
-                KBHit(
-                    kind=doc.kind,
-                    title=doc.title,
-                    source=doc.source,
-                    topic=doc.topic,
-                    url=doc.url,
-                    snippet=doc.summary or self._snippet(doc.body, matched_terms),
-                    score=score,
-                    detail=doc.detail,
-                ).to_dict()
-            )
-            if len(chapters) >= limit:
-                break
+        chapters = [
+            KBHit(
+                kind=self.docs[idx].kind,
+                title=self.docs[idx].title,
+                source=self.docs[idx].source,
+                topic=self.docs[idx].topic,
+                url=self.docs[idx].url,
+                snippet=self.docs[idx].summary
+                or self._snippet(self.docs[idx].body, matched_terms, width=220),
+                score=score,
+                detail=(
+                    self.docs[idx].detail
+                    if self.docs[idx].summary
+                    else self._detail(self.docs[idx].body, matched_terms)
+                ),
+            ).to_dict()
+            for idx, score in ranked
+            if self.docs[idx].kind == "chapter"
+        ][: min(limit, 3)]
         link_doc = self._best_link(query_terms)
         link = (
             {
@@ -526,7 +655,7 @@ class KBIndex:
                 "title": link_doc.title,
                 "topic": link_doc.topic,
                 "url": link_doc.url,
-                "why": link_doc.body,
+                "why": link_doc.why or link_doc.body,
                 "source": link_doc.source,
             }
             if link_doc
@@ -537,6 +666,7 @@ class KBIndex:
             "terms": term_items,
             "chapters": chapters,
             "link": link,
+            "next_steps": self.next_steps(query),
             "total": len(term_items) + len(chapters) + (1 if link else 0),
         }
 
@@ -591,7 +721,7 @@ class KBIndex:
 
     def _rank(self, query: str, limit: int) -> tuple[list[tuple[int, float]], set[str]]:
         """BM25 近似的 TF-IDF 打分，返回 [(文档下标, 分数)] 与命中词集合。"""
-        terms = tokenize(query)
+        terms = [term for term in tokenize(query) if term not in _QUESTION_FILLERS]
         if not terms:
             return [], set()
         n_docs = max(len(self.docs), 1)
@@ -606,10 +736,26 @@ class KBIndex:
             for doc_idx, tf in postings.items():
                 tf_weight = 1.0 + math.log(1.0 + tf)
                 if term in self._title_terms[doc_idx]:
-                    tf_weight *= 2.5  # 标题命中加权
+                    tf_weight *= 4.0  # 标题命中优先于正文中的偶然提及
                 scores[doc_idx] = scores.get(doc_idx, 0.0) + tf_weight * idf
         if not scores:
             return [], matched_terms
+        focus_terms = {term for term in terms if term.isascii()} or set(terms)
+        title_matches = {
+            doc_idx
+            for doc_idx in scores
+            if focus_terms & self._title_terms[doc_idx]
+        }
+        if title_matches:
+            scores = {
+                doc_idx: score
+                for doc_idx, score in scores.items()
+                if doc_idx in title_matches
+                or (
+                    self.docs[doc_idx].kind == "link"
+                    and set(tokenize(self.docs[doc_idx].topic)) & set(terms)
+                )
+            }
         return sorted(scores.items(), key=lambda kv: kv[1], reverse=True)[:limit], matched_terms
 
     def overview(self) -> dict:
@@ -630,24 +776,42 @@ class KBIndex:
             ],
             "terms_topics": sorted(topics["term"]),
             "links_topics": sorted(topics["link"]),
+            "popular_questions": self.popular_questions(),
         }
 
     @staticmethod
     def _snippet(body: str, matched_terms: set[str], width: int = 90) -> str:
-        """截取第一个命中词附近的文本作为摘要。"""
-        lowered = body.lower()
-        pos = -1
-        for term in matched_terms:
-            found = lowered.find(term.lower())
-            if found != -1 and (pos == -1 or found < pos):
-                pos = found
-        if pos == -1:
+        """Select complete, query-relevant sentences instead of cutting mid-phrase."""
+        sentences = [
+            sentence.strip()
+            for sentence in re.split(r"(?<=[。！？!?；;])\s*", body)
+            if sentence.strip()
+        ]
+        if not sentences:
             return body[:width] + ("…" if len(body) > width else "")
-        start = max(0, pos - width // 2)
-        end = min(len(body), start + width)
-        prefix = "…" if start > 0 else ""
-        suffix = "…" if end < len(body) else ""
-        return prefix + body[start:end].strip() + suffix
+
+        scored = [
+            (len(set(tokenize(sentence)) & matched_terms), index)
+            for index, sentence in enumerate(sentences)
+        ]
+        best_score = max(score for score, _ in scored)
+        best_index = next(index for score, index in scored if score == best_score)
+        selected = sentences[best_index]
+        for following in sentences[best_index + 1 :]:
+            if len(selected) + len(following) + 1 > width:
+                break
+            selected += " " + following
+        return selected[:width].rstrip() + ("…" if len(selected) > width else "")
+
+    @classmethod
+    def _detail(cls, body: str, matched_terms: set[str], width: int = 360) -> str:
+        """Return the additional matching passage beyond the visible preview."""
+        preview = cls._snippet(body, matched_terms, width=220)
+        expanded = cls._snippet(body, matched_terms, width=width)
+        preview_prefix = preview[:-1] if preview.endswith("…") else preview
+        if expanded.startswith(preview_prefix):
+            return expanded[len(preview_prefix) :].lstrip()
+        return expanded if expanded != preview else ""
 
 
 def build_kb_index(kb_dir: Path, seed_dir: Path) -> KBIndex:
