@@ -126,6 +126,8 @@ class KBDoc:
     definition: str = ""
     analogy: str = ""
     pitfalls: str = ""
+    summary: str = ""
+    detail: str = ""
 
 
 @dataclass
@@ -139,9 +141,10 @@ class KBHit:
     url: str
     snippet: str
     score: float
+    detail: str = ""
 
     def to_dict(self) -> dict:
-        return {
+        result = {
             "kind": self.kind,
             "title": self.title,
             "source": self.source,
@@ -150,6 +153,9 @@ class KBHit:
             "snippet": self.snippet,
             "score": round(self.score, 2),
         }
+        if self.detail:
+            result["detail"] = self.detail
+        return result
 
 
 def _heading_level(line: str) -> int:
@@ -165,6 +171,8 @@ def _heading_level(line: str) -> int:
 
 _MD_STRIP = re.compile(r"[`*_~#>\[\]()!|\\]")
 _ATTR_STRIP = re.compile(r"\s*\{[^}]*\}\s*")
+_CODE_FENCE_RE = re.compile(r"^\s*(?:>\s*)?(`{3,}|~{3,})")
+_EXPERIMENT_HEADING_RE = re.compile(r"^\s*>?\s*\*{0,2}实验\s*\d+[-–]\d+")
 
 
 def _clean_text(raw: str) -> str:
@@ -177,6 +185,116 @@ def _clean_text(raw: str) -> str:
 def _clean_title(raw: str) -> str:
     """标题清理：额外去掉 ``{.unnumbered}`` 这类属性标记。"""
     return _clean_text(_ATTR_STRIP.sub(" ", raw))
+
+
+def _prose_sentences(lines: list[str]) -> list[str]:
+    prose: list[str] = []
+    in_code = False
+    for line in lines:
+        if _CODE_FENCE_RE.match(line):
+            in_code = not in_code
+            continue
+        if in_code or line.startswith("    ") or _heading_level(line):
+            continue
+        stripped = line.strip()
+        if (
+            not stripped
+            or stripped.startswith(("|", "![", "<"))
+            or _EXPERIMENT_HEADING_RE.match(stripped)
+        ):
+            continue
+        stripped = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", stripped)
+        stripped = re.sub(r"\[\^[^\]]+\]", "", stripped)
+        stripped = re.sub(r"`[^`]+`", "", stripped)
+        stripped = re.sub(r"https?://\S+", "", stripped)
+        stripped = re.sub(r"\bimages/[^\s)]+", "", stripped)
+        stripped = re.sub(r"^(?:[-*+]\s+|\d+[.)]\s+)", "", stripped)
+        cleaned = _clean_text(stripped)
+        if cleaned:
+            prose.append(cleaned)
+
+    text = " ".join(prose)
+    sentences = [
+        sentence.strip()
+        for sentence in re.split(r"(?<=[。！？!?；;])\s*", text)
+        if len(sentence.strip()) >= 12
+    ]
+    sentences = [
+        re.sub(r"——(?=让我们看看|接下来|下面我们).*", "。", sentence).rstrip("，；： ")
+        for sentence in sentences
+    ]
+    transitions = ("了解了", "让我们看看", "让我们通过", "接下来", "下面我们", "本节将")
+    substantive = [
+        sentence
+        for sentence in sentences
+        if not any(marker in sentence[:36] for marker in transitions)
+    ]
+    return (substantive or sentences)[:8]
+
+
+def _summary_index(sentences: list[str], title: str) -> int:
+    title_terms = set(tokenize(title))
+    explanation_markers = (
+        "核心是",
+        "核心技术是",
+        "核心思想",
+        "核心流程",
+        "本质是",
+        "是指",
+        "指的是",
+        "负责",
+        "用于",
+        "意味着",
+        "思路是",
+        "这就是",
+    )
+
+    def score(sentence: str, position: int) -> tuple[int, float, int, int]:
+        sentence_terms = set(tokenize(sentence))
+        overlap = len(title_terms & sentence_terms) / max(len(title_terms), 1)
+        explains = int(
+            any(marker in sentence for marker in explanation_markers + ("就是", "叫做", "核心机制"))
+        )
+        return explains, overlap, -position, -abs(len(sentence) - 65)
+
+    return max(range(len(sentences)), key=lambda index: score(sentences[index], index))
+
+
+def _distill(lines: list[str], title: str, limit: int = 110) -> str:
+    """提取与小节标题最相关的一句正文要点，跳过代码、表格和图片。"""
+    sentences = _prose_sentences(lines)
+    if not sentences:
+        return ""
+
+    summary = sentences[_summary_index(sentences, title)]
+    if len(summary) <= limit:
+        if summary.endswith(("，", "；", "：", "、")):
+            return summary.rstrip("，；：、 ") + "。"
+        return summary if summary.endswith(("。", "！", "？", "!", "?", "…")) else summary + "。"
+
+    excerpt = summary[: limit - 1]
+    boundary = max(excerpt.rfind(mark) for mark in ("，", "；", "：", "、"))
+    if boundary >= limit // 2:
+        excerpt = excerpt[:boundary]
+    return excerpt.rstrip("，；：、 ") + "…"
+
+
+def _distilled_detail(lines: list[str], title: str, limit: int = 320) -> str:
+    """提取摘要之后的短段补充，避免展开时暴露代码和整段原文。"""
+    sentences = _prose_sentences(lines)
+    if len(sentences) < 2:
+        return ""
+
+    detail: list[str] = []
+    for sentence in sentences[_summary_index(sentences, title) + 1 :]:
+        joined = " ".join(detail + [sentence])
+        if len(joined) > limit:
+            remaining = limit - len(" ".join(detail)) - (1 if detail else 0)
+            if remaining > 24:
+                detail.append(sentence[: remaining - 1].rstrip("，；：、 ") + "…")
+            break
+        detail.append(sentence)
+    return " ".join(detail)
 
 
 def parse_chapters(kb_dir: Path) -> list[KBDoc]:
@@ -215,14 +333,17 @@ def parse_chapters(kb_dir: Path) -> list[KBDoc]:
             body = _clean_text("\n".join(body_lines))
             if not body:
                 continue
+            section_title = title or topic
             docs.append(
                 KBDoc(
                     kind="chapter",
-                    title=title or topic,
+                    title=section_title,
                     body=body,
                     source=path.name,
                     topic=topic,
-                    section=title or topic,
+                    section=section_title,
+                    summary=_distill(body_lines, section_title),
+                    detail=_distilled_detail(body_lines, section_title),
                 )
             )
     return docs
@@ -324,18 +445,24 @@ class KBIndex:
 
     def search(self, query: str, limit: int = 8) -> list[KBHit]:
         ranked, matched_terms = self._rank(query, limit)
-        return [
-            KBHit(
-                kind=self.docs[idx].kind,
-                title=self.docs[idx].title,
-                source=self.docs[idx].source,
-                topic=self.docs[idx].topic,
-                url=self.docs[idx].url,
-                snippet=self._snippet(self.docs[idx].body, matched_terms),
-                score=score,
+        hits: list[KBHit] = []
+        for idx, score in ranked:
+            doc = self.docs[idx]
+            hits.append(
+                KBHit(
+                    kind=doc.kind,
+                    title=doc.title,
+                    source=doc.source,
+                    topic=doc.topic,
+                    url=doc.url,
+                    snippet=doc.summary
+                    if doc.kind == "chapter" and doc.summary
+                    else self._snippet(doc.body, matched_terms),
+                    score=score,
+                    detail=doc.detail if doc.kind == "chapter" else "",
+                )
             )
-            for idx, score in ranked
-        ]
+        return hits
 
     def terms(self, topic: str = "", limit: int = 50) -> list[dict]:
         """按主题返回名词卡（topic 为空时返回全部）。
@@ -373,19 +500,25 @@ class KBIndex:
         term_items = self._term_matches(query_terms, limit=3)
         # 章节按整体相关性排序（名词卡与链接单独挑，避免被章节的高分挤掉）
         ranked, matched_terms = self._rank(query, max(limit * 3, 12))
-        chapters = [
-            KBHit(
-                kind=self.docs[idx].kind,
-                title=self.docs[idx].title,
-                source=self.docs[idx].source,
-                topic=self.docs[idx].topic,
-                url=self.docs[idx].url,
-                snippet=self._snippet(self.docs[idx].body, matched_terms),
-                score=score,
-            ).to_dict()
-            for idx, score in ranked
-            if self.docs[idx].kind == "chapter"
-        ][:limit]
+        chapters = []
+        for idx, score in ranked:
+            doc = self.docs[idx]
+            if doc.kind != "chapter":
+                continue
+            chapters.append(
+                KBHit(
+                    kind=doc.kind,
+                    title=doc.title,
+                    source=doc.source,
+                    topic=doc.topic,
+                    url=doc.url,
+                    snippet=doc.summary or self._snippet(doc.body, matched_terms),
+                    score=score,
+                    detail=doc.detail,
+                ).to_dict()
+            )
+            if len(chapters) >= limit:
+                break
         link_doc = self._best_link(query_terms)
         link = (
             {

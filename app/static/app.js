@@ -474,8 +474,22 @@ function renderKbAnswer(data) {
     const list = textEl("ol", "kb-chapter-list", "");
     data.chapters.forEach((hit) => {
       const li = document.createElement("li");
-      li.appendChild(textEl("strong", "kb-chapter-title", hit.title));
-      li.appendChild(textEl("p", "kb-hit-snippet", hit.snippet));
+      const more = textEl("p", "kb-hit-detail", hit.detail || "");
+      more.hidden = !hit.detail;
+      const title = hit.detail
+        ? textEl("button", "kb-chapter-title kb-chapter-title-button", hit.title)
+        : textEl("strong", "kb-chapter-title", hit.title);
+      if (hit.detail) {
+        title.type = "button";
+        title.setAttribute("aria-expanded", "false");
+        title.addEventListener("click", () => {
+          more.hidden = !more.hidden;
+          title.setAttribute("aria-expanded", String(!more.hidden));
+        });
+      }
+      li.appendChild(title);
+      li.appendChild(textEl("p", "kb-hit-snippet", `本节要点：${hit.snippet}`));
+      if (hit.detail) li.appendChild(more);
       li.appendChild(
         textEl("div", "meta", `出处：${hit.source}` + (hit.topic ? ` · ${hit.topic}` : ""))
       );

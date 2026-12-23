@@ -288,7 +288,35 @@ body {
 .kb-kind[data-kind="term"] { background: var(--violet-bg); border: 1px solid var(--violet-line); color: var(--violet); }
 .kb-kind[data-kind="link"] { background: var(--ok-bg); border: 1px solid var(--ok-line); color: var(--ok); }
 .kb-hit-title { color: var(--text); font-size: 15px; font-weight: 600; }
+button.kb-hit-title,
+.kb-chapter-title-button {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+button.kb-hit-title { font-size: 15px; }
+.kb-chapter-title-button { font-size: 14.5px; }
+button.kb-hit-title:hover,
+.kb-chapter-title-button:hover { color: var(--primary); }
+button.kb-hit-title:focus-visible,
+.kb-chapter-title-button:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+button.kb-hit-title::after,
+.kb-chapter-title-button::after {
+  content: "（展开补充）";
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+button.kb-hit-title[aria-expanded="true"]::after,
+.kb-chapter-title-button[aria-expanded="true"]::after { content: "（收起）"; }
 .kb-hit-snippet { margin: 7px 0 3px; font-size: 14px; color: var(--text-2); line-height: 1.7; }
+.kb-hit-detail { margin: 6px 0 2px; padding: 9px 11px; border-left: 2px solid var(--primary-line); background: var(--primary-soft); color: var(--text-2); font-size: 13.5px; line-height: 1.7; }
+.kb-hit-detail p { margin: 0; }
 .kb-hit-url { font-size: 13px; color: var(--primary); text-decoration: none; font-weight: 600; }
 .kb-hit-url:hover { text-decoration: underline; }
 

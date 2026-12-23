@@ -134,11 +134,35 @@
     // 通过 dataset 暴露 kind，便于 CSS 按类型着色
     kindSpan.dataset.kind = item.kind || '';
     head.appendChild(kindSpan);
-    head.appendChild(createEl('strong', 'kb-hit-title', item.title || ''));
+    var detail = createEl('div', 'kb-hit-detail');
+    detail.hidden = true;
+    if (item.kind === 'chapter' && item.detail) {
+      detail.appendChild(createEl('p', null, item.detail));
+    }
+
+    if (detail.childNodes.length) {
+      var titleButton = createEl('button', 'kb-hit-title', item.title || '');
+      titleButton.type = 'button';
+      titleButton.dataset.kind = item.kind || '';
+      titleButton.setAttribute('aria-expanded', 'false');
+      titleButton.addEventListener('click', function () {
+        detail.hidden = !detail.hidden;
+        titleButton.setAttribute('aria-expanded', String(!detail.hidden));
+      });
+      head.appendChild(titleButton);
+    } else {
+      head.appendChild(createEl('strong', 'kb-hit-title', item.title || ''));
+    }
     article.appendChild(head);
 
-    // 摘要片段
-    article.appendChild(createEl('p', 'kb-hit-snippet', item.snippet || ''));
+    var snippet = item.snippet || '';
+    if (item.kind === 'chapter' && snippet) {
+      snippet = '本节要点：' + snippet;
+    }
+    article.appendChild(createEl('p', 'kb-hit-snippet', snippet));
+    if (detail.childNodes.length) {
+      article.appendChild(detail);
+    }
 
     // 出处元信息
     article.appendChild(

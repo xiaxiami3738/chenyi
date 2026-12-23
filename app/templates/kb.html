@@ -79,7 +79,7 @@
 <!-- 章节目录卡片 -->
 <section class="card" id="kb-chapters-card">
   <h2><span class="heading-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></span>章节目录</h2>
-  <p class="muted">点击章节展开小节，点小节名即可检索对应内容。</p>
+  <p class="muted">点击章节展开小节，选择小节开始本地检索；结果先显示一句话要点，需要时可展开补充。</p>
   <div class="browse-list" id="kb-chapters"><p class="muted">加载中…</p></div>
 </section>
 
@@ -107,5 +107,5 @@
 <p class="hint kb-page-source">内容来自开源书《深入理解 AI Agent》<a href="https://github.com/bojieli/ai-agent-book" rel="noopener noreferrer" target="_blank">（Apache-2.0，bojieli/ai-agent-book）</a>。</p>
 {% endblock %}
 {% block scripts %}
-<script src="/static/kb-page.js" defer></script>
+<script src="/static/kb-page.js?v={{version}}-kb-distillation-1" defer></script>
 {% endblock %}
